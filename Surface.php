@@ -2,7 +2,9 @@
 
 namespace Surface\Drawing;
 
+use Surface\Contracts\Drawing\PixelFormat;
 use Surface\Contracts\Drawing\SurfaceHost;
+use Surface\Contracts\Painting\PaintsMemory;
 use Surface\Contracts\Drawing\DrawingSurface;
 use Surface\Contracts\Drawing\SurfaceBacking;
 use Surface\Contracts\Drawing\SurfaceGeometry;
@@ -58,6 +60,51 @@ abstract class Surface implements DrawingSurface
     public function generation(): int
     {
         return $this->generation;
+    }
+
+    public function present(PaintsMemory $painter): bool
+    {
+        $geometry = $this->geometry();
+        $painted = $painter->geometry();
+        $memory = $painter->memory();
+
+        $refusal = match(true) {
+            is_null($geometry) => 'it is not attached',
+            !$this->showsPixels() => 'its host shows it through a graphics API, not as pixels',
+            is_null($geometry->format) => 'its host states no pixel format',
+            is_null($memory) || is_null($painted) => 'the painter holds no pixels',
+            ($painted->width != $geometry->width) || ($painted->height != $geometry->height)
+                => "the painter was prepared for {$painted->width} x {$painted->height} pixels and the surface is {$geometry->width} x {$geometry->height}",
+            !self::shows($geometry->format, $painted->format ?? PixelFormat::ARGB8888)
+                => 'the painter paints '.($painted->format ?? PixelFormat::ARGB8888)->name." and its host shows {$geometry->format->name}",
+            default => null,
+        };
+
+        if($refusal)
+        {
+            $this->host?->logFailure("A surface was not presented: {$refusal}.", ['surface' => static::class]);
+        }
+
+        return is_null($refusal) && $this->host->showPixels($this, $memory, ...$painter->repainted());
+    }
+
+    /**
+     * Whether whoever draws hands this surface's host pixels to show. A surface drawn through a graphics
+     * API is shown by that API.
+     */
+    abstract protected function showsPixels(): bool;
+
+    /**
+     * Whether a host that shows $shown can be handed pixels painted in $painted. A format with an unused
+     * byte takes the same format with alpha in that byte: the bytes are the same, and the host ignores one.
+     */
+    private static function shows(PixelFormat $shown, PixelFormat $painted): bool
+    {
+        return ($shown == $painted) || match($shown) {
+            PixelFormat::XRGB8888 => $painted == PixelFormat::ARGB8888,
+            PixelFormat::XBGR8888 => $painted == PixelFormat::ABGR8888,
+            default => false,
+        };
     }
 
     /**

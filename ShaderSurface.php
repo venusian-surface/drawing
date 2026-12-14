@@ -16,4 +16,13 @@ class ShaderSurface extends Surface
     ) {
         parent::__construct();
     }
+
+    /**
+     * Whoever draws on a shader surface shows its frames through its own graphics API, on the host's
+     * handle, so its host is handed no pixels.
+     */
+    protected function showsPixels(): bool
+    {
+        return false;
+    }
 }
