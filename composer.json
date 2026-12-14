@@ -1,0 +1,44 @@
+{
+    "name": "venusian-surface/drawing",
+    "description": "The Venusian Topside Drawing Component",
+    "keywords": [
+        "venusian",
+        "surface",
+        "topside",
+        "drawing"
+    ],
+    "license": "MIT",
+    "homepage": "https://venusian.projectsaturnstudios.com/ecosystem/venusian/topside/0.11.x/drawing",
+    "support": {
+        "issues": "https://github.com/VenusianPHP/topside/issues",
+        "source": "https://github.com/venusian-surface/drawing"
+    },
+    "authors": [
+        {
+            "name": "Angel Gonzalez",
+            "email": "angel@projectsaturnstudios.com"
+        }
+    ],
+    "require": {
+        "php": "~8.4.27||^8.5.12",
+        "venusian-surface/contracts": "^0.11.0"
+    },
+    "conflict": {
+        "venusian/framework": "<0.11.2"
+    },
+    "minimum-stability": "dev",
+    "prefer-stable": true,
+    "autoload": {
+        "psr-4": {
+            "Surface\\Drawing\\": ""
+        }
+    },
+    "config": {
+        "sort-packages": true
+    },
+    "extra": {
+        "branch-alias": {
+            "dev-main": "0.11.x-dev"
+        }
+    }
+}
