@@ -2,6 +2,8 @@
 
 namespace Surface\Drawing;
 
+use Surface\Muxing\Muxing;
+use Surface\Muxing\SurfaceMuxer;
 use Surface\Contracts\Drawing\PixelFormat;
 use Surface\Contracts\Drawing\SurfaceHost;
 use Surface\Contracts\Painting\PaintsMemory;
@@ -24,6 +26,9 @@ abstract class Surface implements DrawingSurface
     protected ?SurfaceHost $host = null;
 
     protected int $generation = 0;
+
+    /** Converts what painters paint to what the host shows; made when the two first differ. */
+    private ?SurfaceMuxer $muxer = null;
 
     public function __construct()
     {
@@ -75,17 +80,36 @@ abstract class Surface implements DrawingSurface
             is_null($memory) || is_null($painted) => 'the painter holds no pixels',
             ($painted->width != $geometry->width) || ($painted->height != $geometry->height)
                 => "the painter was prepared for {$painted->width} x {$painted->height} pixels and the surface is {$geometry->width} x {$geometry->height}",
-            !self::shows($geometry->format, $painted->format ?? PixelFormat::ARGB8888)
-                => 'the painter paints '.($painted->format ?? PixelFormat::ARGB8888)->name." and its host shows {$geometry->format->name}",
             default => null,
         };
+
+        $pixels = $memory;
+        $changed = $painter->repainted();
+        $format = $painted?->format ?? PixelFormat::ARGB8888;
+        $muxed = is_null($refusal) && !$geometry->format->accepts($format);
+
+        if($muxed)
+        {
+            $this->muxer ??= Muxing::muxer();
+            $frame = $this->muxer?->mux($this, $painter);
+            $refusal = is_null($frame) ? "the painter paints {$format->name} and its host shows {$geometry->format->name}, and no muxer converted it" : null;
+            $pixels = $frame?->memory;
+            $changed = $frame?->changed ?? [];
+        }
 
         if($refusal)
         {
             $this->host?->logFailure("A surface was not presented: {$refusal}.", ['surface' => static::class]);
         }
 
-        return is_null($refusal) && $this->host->showPixels($this, $memory, ...$painter->repainted());
+        $results = is_null($refusal) && $this->host->showPixels($this, $pixels, ...$changed);
+
+        if($muxed && !$results)
+        {
+            $this->muxer?->notShown();
+        }
+
+        return $results;
     }
 
     /**
@@ -93,19 +117,6 @@ abstract class Surface implements DrawingSurface
      * API is shown by that API.
      */
     abstract protected function showsPixels(): bool;
-
-    /**
-     * Whether a host that shows $shown can be handed pixels painted in $painted. A format with an unused
-     * byte takes the same format with alpha in that byte: the bytes are the same, and the host ignores one.
-     */
-    private static function shows(PixelFormat $shown, PixelFormat $painted): bool
-    {
-        return ($shown == $painted) || match($shown) {
-            PixelFormat::XRGB8888 => $painted == PixelFormat::ARGB8888,
-            PixelFormat::XBGR8888 => $painted == PixelFormat::ABGR8888,
-            default => false,
-        };
-    }
 
     /**
      * Queues the surface on a host. A host claiming the surface it already has is answered true.
@@ -186,10 +197,13 @@ abstract class Surface implements DrawingSurface
     }
 
     /**
-     * Takes a new state and counts the change, so a drawer comparing generations learns of it.
+     * Takes a new state and counts the change, so a drawer comparing generations learns of it. What was
+     * converted for the old state is let go with it.
      */
     protected function become(SurfaceState $state): void
     {
+        $this->muxer?->release();
+        $this->muxer = null;
         $this->state = $state;
         $this->generation++;
     }

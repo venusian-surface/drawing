@@ -21,7 +21,8 @@
     ],
     "require": {
         "php": "~8.4.27||^8.5.12",
-        "venusian-surface/contracts": "^0.11.0"
+        "venusian-surface/contracts": "^0.11.0",
+        "venusian-surface/muxing": "^0.11.0"
     },
     "conflict": {
         "venusian/framework": "<0.11.2"
