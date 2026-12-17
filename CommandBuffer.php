@@ -383,6 +383,8 @@ class CommandBuffer implements DrawingCommands, RecordedCommands
 
         $list = $this->list;
         $table = $this->table;
+        $floor = \PHP_INT_SIZE > 4 ? 0 : \PHP_INT_MIN;
+        $below = $floor - 1;
         $length = count($list);
         $i = 0;
 
@@ -396,7 +398,7 @@ class CommandBuffer implements DrawingCommands, RecordedCommands
                     $list[$i + 2],
                     $list[$i + 3],
                     $list[$i + 4],
-                    $source >= 0 ? $source : $table[~$source],
+                    $source >= $floor ? $source : $table[$below - $source],
                     BlendMode::from($list[$i + 6]),
                 );
                 $i += 7;
@@ -406,7 +408,7 @@ class CommandBuffer implements DrawingCommands, RecordedCommands
                     $table[$list[$i + 1]],
                     $list[$i + 2],
                     $list[$i + 3],
-                    $source >= 0 ? $source : $table[~$source],
+                    $source >= $floor ? $source : $table[$below - $source],
                     BlendMode::from($list[$i + 5]),
                 );
                 $i += 6;
@@ -414,7 +416,7 @@ class CommandBuffer implements DrawingCommands, RecordedCommands
                 $source = $list[$i + 3];
                 $onto->fill(
                     $table[$list[$i + 1]],
-                    $source >= 0 ? $source : $table[~$source],
+                    $source >= $floor ? $source : $table[$below - $source],
                     FillRule::from($list[$i + 2]),
                     BlendMode::from($list[$i + 4]),
                 );
@@ -424,7 +426,7 @@ class CommandBuffer implements DrawingCommands, RecordedCommands
                 $onto->stroke(
                     $table[$list[$i + 1]],
                     $table[$list[$i + 2]],
-                    $source >= 0 ? $source : $table[~$source],
+                    $source >= $floor ? $source : $table[$below - $source],
                     BlendMode::from($list[$i + 4]),
                 );
                 $i += 5;
@@ -480,7 +482,7 @@ class CommandBuffer implements DrawingCommands, RecordedCommands
             } elseif ($op === Command::PAINT->value) {
                 $source = $list[$i + 1];
                 $onto->paint(
-                    $source >= 0 ? $source : $table[~$source],
+                    $source >= $floor ? $source : $table[$below - $source],
                     BlendMode::from($list[$i + 2]),
                 );
                 $i += 3;
@@ -490,7 +492,7 @@ class CommandBuffer implements DrawingCommands, RecordedCommands
                     $table[$list[$i + 1]],
                     $list[$i + 2],
                     $list[$i + 3],
-                    $source >= 0 ? $source : $table[~$source],
+                    $source >= $floor ? $source : $table[$below - $source],
                     BlendMode::from($list[$i + 5]),
                 );
                 $i += 6;
@@ -552,18 +554,22 @@ class CommandBuffer implements DrawingCommands, RecordedCommands
 
     protected function validateSource(int|Source $source): void
     {
-        if (is_int($source) && ($source < 0 || $source > 0xFFFFFFFF)) {
+        if (\PHP_INT_SIZE > 4 && is_int($source) && ($source < 0 || $source > 0xFFFFFFFF)) {
             throw new CommandBufferException('Color must be between 0 and 0xFFFFFFFF.');
         }
     }
 
-    protected function encodeSource(int|Source $source): int
+    /**
+     * A color is kept as it is. A source is marked below every color: -1 - its index in the table where an
+     * int is 64 bits, and, where it is 32 bits and a color may be any int, a float below PHP_INT_MIN.
+     */
+    protected function encodeSource(int|Source $source): int|float
     {
         if (is_int($source)) {
             return $source;
         }
 
-        return ~$this->intern($source);
+        return (\PHP_INT_SIZE > 4 ? -1 : \PHP_INT_MIN - 1) - $this->intern($source);
     }
 
     protected function intern(object $object): int
