@@ -16,6 +16,7 @@ use Surface\Contracts\Drawing\Commands\ImageFilter;
 use Surface\Contracts\Drawing\Commands\ImagePattern;
 use Surface\Contracts\Drawing\Commands\LinearGradient;
 use Surface\Contracts\Drawing\Commands\RadialGradient;
+use Surface\Contracts\Drawing\Commands\DrawerCommands;
 use Surface\Contracts\Drawing\Commands\DrawingCommands;
 use Surface\Contracts\Drawing\Commands\RecordedCommands;
 
@@ -23,7 +24,7 @@ use Surface\Contracts\Drawing\Commands\RecordedCommands;
  * Formats received drawing commands as indented text, naming objects by kind and first-seen order
  * so equal buffers produce equal text.
  */
-class CommandDump implements DrawingCommands, Stringable
+class CommandDump implements DrawingCommands, DrawerCommands, Stringable
 {
     /** @var list<string> */
     protected array $lines = [];
@@ -149,6 +150,11 @@ class CommandDump implements DrawingCommands, Stringable
     public function drawBuffer(RecordedCommands $buffer): void
     {
         $this->write('draw-buffer '.$this->nameObject('buffer', $buffer));
+    }
+
+    public function drawWith(string $drawer, string $values = ''): void
+    {
+        $this->write("draw-with {$drawer} values=".strlen($values));
     }
 
     public function save(): void

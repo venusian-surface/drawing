@@ -12,8 +12,10 @@ use Surface\Contracts\Drawing\Commands\Command;
 use Surface\Contracts\Drawing\Commands\FillRule;
 use Surface\Contracts\Drawing\Commands\GlyphRun;
 use Surface\Contracts\Drawing\Commands\BlendMode;
+use Surface\Contracts\Drawing\Commands\DrawerCall;
 use Surface\Contracts\Drawing\Commands\ImageFilter;
 use Surface\Contracts\Drawing\Commands\BufferStatus;
+use Surface\Contracts\Drawing\Commands\DrawerCommands;
 use Surface\Contracts\Drawing\Commands\DrawingCommands;
 use Surface\Contracts\Drawing\Commands\RecordedCommands;
 use Surface\Contracts\Drawing\Exceptions\CommandBufferException;
@@ -21,7 +23,7 @@ use Surface\Contracts\Drawing\Exceptions\CommandBufferException;
 /**
  * Records drawing commands into one flat list of numbers and replays them onto any receiver.
  */
-class CommandBuffer implements DrawingCommands, RecordedCommands
+class CommandBuffer implements DrawingCommands, DrawerCommands, RecordedCommands
 {
     /** @var list<int|float> */
     protected array $list = [];
@@ -208,6 +210,27 @@ class CommandBuffer implements DrawingCommands, RecordedCommands
         if ($buffer->paintsWholeClip()) {
             $this->paints_whole_clip = true;
         }
+    }
+
+    /**
+     * Records that the painter is handed to the drawer of that name here, where the painter runs.
+     * What a drawer draws is not known to a recording, so one that holds this command is taken to
+     * paint its whole clip.
+     */
+    public function drawWith(string $drawer, string $values = ''): void
+    {
+        $this->requireRecording();
+
+        if ($drawer === '') {
+            throw new CommandBufferException('Cannot draw with a drawer that has no name.');
+        }
+
+        $call_index = $this->intern(new DrawerCall($drawer, $values));
+
+        $this->list[] = Command::DRAW_WITH->value;
+        $this->list[] = $call_index;
+        $this->commands++;
+        $this->paints_whole_clip = true;
     }
 
     public function save(): void
@@ -499,6 +522,13 @@ class CommandBuffer implements DrawingCommands, RecordedCommands
             } elseif ($op === Command::DRAW_BUFFER->value) {
                 $onto->drawBuffer($table[$list[$i + 1]]);
                 $i += 2;
+            } elseif ($op === Command::DRAW_WITH->value) {
+                if ($onto instanceof DrawerCommands) {
+                    $call = $table[$list[$i + 1]];
+                    $onto->drawWith($call->drawer, $call->values);
+                }
+
+                $i += 2;
             }
         }
     }
@@ -531,6 +561,15 @@ class CommandBuffer implements DrawingCommands, RecordedCommands
 
             if ($left instanceof RecordedCommands && $right instanceof RecordedCommands) {
                 if (!$left->equals($right)) {
+                    return false;
+                }
+
+                continue;
+            }
+
+            // A drawer's values are bytes: compared as they are, never as the numbers they may look like.
+            if ($left instanceof DrawerCall && $right instanceof DrawerCall) {
+                if ($left->drawer !== $right->drawer || $left->values !== $right->values) {
                     return false;
                 }
 
