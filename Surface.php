@@ -14,12 +14,15 @@ use Surface\Contracts\Drawing\StateMachines\SurfaceState;
 use Surface\Contracts\Drawing\StateMachines\SurfaceAttached;
 use Surface\Contracts\Drawing\StateMachines\SurfaceDetached;
 use Surface\Contracts\Drawing\StateMachines\AttachmentStatus;
+use Closure;
+use Voyager\Contracts\IOPools\Promise;
+use Surface\Contracts\Drawing\AnnouncesLeaving;
 
 /**
  * A drawing surface's state: the host that claimed it, whether that host has it attached, and with
  * what. Its kind says what it asks of a host; the host reads that when it comes up.
  */
-abstract class Surface implements DrawingSurface
+abstract class Surface implements DrawingSurface, AnnouncesLeaving
 {
     protected SurfaceState $state;
 
@@ -29,6 +32,14 @@ abstract class Surface implements DrawingSurface
 
     /** Converts what painters paint to what the host shows; made when the two first differ. */
     private ?SurfaceMuxer $muxer = null;
+
+    /** @var array<int, Closure(): ?Promise> what each painter on the surface does when it is about to lose its backing */
+    private array $leavers = [];
+
+    private int $leaver = 0;
+
+    /** Whether the surface has told its painters it is going, and has not changed state since. */
+    private bool $leaving = false;
 
     public function __construct()
     {
@@ -59,7 +70,35 @@ abstract class Surface implements DrawingSurface
     {
         $geometry = $this->geometry();
 
-        return !is_null($geometry) && ($geometry->width > 0) && ($geometry->height > 0);
+        return !$this->leaving && !is_null($geometry) && ($geometry->width > 0) && ($geometry->height > 0);
+    }
+
+    public function onLeaving(Closure $leave): Closure
+    {
+        $at = ++$this->leaver;
+        $this->leavers[$at] = $leave;
+
+        return function () use ($at): void {
+            unset($this->leavers[$at]);
+        };
+    }
+
+    public function leaving(): array
+    {
+        $leavers = $this->leavers;
+        $this->leavers = [];
+        $this->leaving = true;
+        $pending = [];
+
+        foreach ($leavers as $leave) {
+            $promise = $leave();
+
+            if (($promise instanceof Promise) && !$promise->settled()) {
+                $pending[] = $promise;
+            }
+        }
+
+        return $pending;
     }
 
     public function generation(): int
@@ -205,6 +244,7 @@ abstract class Surface implements DrawingSurface
         $this->muxer?->release();
         $this->muxer = null;
         $this->state = $state;
+        $this->leaving = false;
         $this->generation++;
     }
 }
